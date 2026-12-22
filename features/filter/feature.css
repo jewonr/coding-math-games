@@ -1,0 +1,12 @@
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filter-bar input, .filter-bar select { min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 0; background-color: var(--card); color: var(--ink); font: inherit; font-size: 16px; color-scheme: dark; }
+.filter-bar input { flex: 1 1 180px; }
+.filter-bar input::placeholder { color: var(--muted); opacity: 1; }
+.filter-bar select { cursor: pointer; }
+.filter-bar .filter-on { border-color: var(--accent); color: var(--accent); }
+.filter-bar button { height: 44px; padding: 0 14px; border: 1px solid var(--line); background: none; }
+.filter-bar button:hover { border-color: var(--violet); }
+.filter-bar [hidden] { display: none; }
+.filter-count { color: var(--accent); font-weight: 700; }
+.filter-count:empty { display: none; }
+@media (max-width: 480px) { .filter-bar input { flex-basis: 100%; } .filter-bar select { flex: 1 1 40%; } }

@@ -8,6 +8,7 @@ Multi.onStatus = (connected) => { if (!connected) $('online').textContent = '다
 
 let games = [];
 let shown = []; // 지금 화면에 보이는 게임
+let links = []; // 포트폴리오 { title, url }
 
 function card(tag, no, title, detail) {
   const el = document.createElement(tag);
@@ -71,15 +72,21 @@ async function loadGames() {
   showGames(games);
 }
 
-async function loadPortfolio() {
-  const list = await getJson('/portfolio.json');
+// 포트폴리오에서 고른 것만 보여 주기. detail이 있으면 제목 아래에 적는다
+function showLinks(list) {
   $('portfolio').replaceChildren(...list.map((p, i) => {
-    const { li, el } = card('a', i + 1, p.title);
+    const { li, el } = card('a', i + 1, p.title, p.detail);
     el.href = p.url;
     el.target = '_blank';
     el.rel = 'noopener';
     return li;
   }));
+  $('portfolio').closest('section').hidden = !list.length;
+}
+
+async function loadPortfolio() {
+  links = await getJson('/portfolio.json');
+  showLinks(links);
 }
 
 await Promise.all([
@@ -95,6 +102,8 @@ for (const name of FEATURES) {
       slot: $(`slot-${name}`),   // 이 기능이 써도 되는 자리
       getGames: () => [...games], // 전체 게임 목록
       showGames,                  // 고른 게임만 화면에 보여 주기
+      getLinks: () => [...links], // 포트폴리오 전체
+      showLinks,                  // 고른 포트폴리오만 보여 주기
       reloadGames: loadGames,     // 게임이 추가된 뒤 목록 다시 읽기
       Multi,                      // 실시간 접속과 방 (public/multi.js)
     });

@@ -8,5 +8,5 @@
 - 어떤 배경에서도 글자가 잘 보여야 한다.
 
 ## 파일
-- `feature.js`: 화면. `mount({ slot, getGames, showGames, reloadGames, Multi })`에서 `slot` 안만 채운다.
+- `feature.js`: 화면. `mount({ slot, getGames, showGames, getLinks, showLinks, reloadGames, Multi })`에서 `slot` 안만 채운다.
 - `server.js`: 필요 없음
