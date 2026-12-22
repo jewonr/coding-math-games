@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>같이 움직이기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { height: 100vh; overflow: hidden; font-family: sans-serif; background: #FBF5E6; color: #2B2620; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #info { position: fixed; top: 16px; left: 16px; right: 16px; font-weight: 700; pointer-events: none; }
+  form { position: fixed; inset: 0; margin: auto; width: min(320px, 90vw); height: fit-content; padding: 24px; background: #FFFDF7; display: grid; gap: 12px; }
+  form[hidden] { display: none; }
+  label { display: grid; gap: 4px; font-weight: 700; }
+  input, button { font: inherit; padding: 12px; border: 1px solid #766C5D; background: #fff; color: inherit; }
+  button { background: #2B2620; color: #fff; border: 0; font-weight: 700; }
+</style>
+</head>
+<body>
+<p id="info"></p>
+<canvas id="game"></canvas>
+<form id="start">
+  <label>별명<input id="name" maxlength="12" autocomplete="off"></label>
+  <label>방<input id="room" maxlength="20" value="모두" required pattern="[가-힣A-Za-z0-9]+" title="한글, 영어, 숫자"></label>
+  <button>들어가기</button>
+</form>
+<script src="/multi.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const canvas = $('game');
+const ctx = canvas.getContext('2d');
+const COLORS = ['#C9451F', '#2F6F9F', '#3E7D3A', '#8A4FA0', '#A8740B', '#1E7F7A'];
+const keys = {};
+let target = null;
+let room = null;
+let lastSent = 0;
+
+// 화면 크기가 서로 달라도 같은 곳에 보이게 위치를 0~1로 주고받는다
+const me = { x: 0.2 + Math.random() * 0.6, y: 0.3 + Math.random() * 0.4 };
+const others = new Map(); // id → { name, x, y, tx, ty }
+
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+addEventListener('resize', resize);
+resize();
+$('name').value = '손님' + Math.floor(Math.random() * 900 + 100);
+
+$('start').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!window.Multi) { $('info').textContent = '사이트에서 열어 주세요'; return; }
+  document.activeElement.blur();
+  $('start').hidden = true;
+  const roomName = $('room').value;
+  room = Multi.join('같이움직이기/' + roomName, { name: $('name').value });
+  room.onMembers = (members) => {
+    const ids = new Set(members.map((m) => m.id));
+    for (const id of others.keys()) if (!ids.has(id)) others.delete(id); // 나간 사람 지우기
+    for (const m of members) if (m.id !== room.myId && !others.has(m.id)) others.set(m.id, { name: m.name, x: null });
+    $('info').textContent = `${roomName} · ${members.length}명`;
+    room.send(me); // 새로 온 사람에게 내 위치 알려 주기
+  };
+  room.onMessage = (data, from) => {
+    const o = others.get(from.id);
+    if (!o || !Number.isFinite(data?.x) || !Number.isFinite(data?.y)) return;
+    o.tx = data.x; o.ty = data.y;
+    if (o.x === null) { o.x = data.x; o.y = data.y; }
+  };
+  room.onError = (text) => { $('info').textContent = text; $('start').hidden = false; room.leave(); room = null; };
+});
+
+addEventListener('keydown', (e) => { if (room) { keys[e.key] = true; if (e.key.startsWith('Arrow')) e.preventDefault(); } });
+addEventListener('keyup', (e) => { keys[e.key] = false; });
+const aim = (e) => { target = { x: e.clientX / canvas.width, y: e.clientY / canvas.height }; };
+canvas.addEventListener('pointerdown', aim);
+canvas.addEventListener('pointermove', (e) => { if (e.buttons) aim(e); });
+
+function update(dt, now) {
+  if (!room) return;
+  let dx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  let dy = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
+  if (dx || dy || (target && Math.hypot(target.x - me.x, target.y - me.y) < 0.01)) target = null;
+  if (target) { dx = target.x - me.x; dy = target.y - me.y; }
+  const len = Math.hypot(dx, dy);
+  if (len) {
+    me.x = Math.max(0.03, Math.min(0.97, me.x + (dx / len) * 0.4 * dt));
+    me.y = Math.max(0.05, Math.min(0.95, me.y + (dy / len) * 0.4 * dt));
+    me.moved = true;
+  }
+  // 1초에 15번만 보낸다. 받는 쪽에서 부드럽게 이어 준다
+  if (me.moved && now - lastSent > 66) { room.send({ x: me.x, y: me.y }); lastSent = now; me.moved = false; }
+  for (const o of others.values()) {
+    if (o.x === null) continue;
+    o.x += (o.tx - o.x) * Math.min(1, dt * 12);
+    o.y += (o.ty - o.y) * Math.min(1, dt * 12);
+  }
+}
+
+function drawPlayer(x, y, name, color) {
+  const px = x * canvas.width, py = y * canvas.height;
+  ctx.fillStyle = color;
+  ctx.fillRect(px - 18, py - 18, 36, 36);
+  ctx.fillStyle = '#2B2620';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(name, px, py - 26);
+}
+const colorOf = (id) => COLORS[parseInt(id.slice(0, 4), 16) % COLORS.length];
+
+let last = performance.now();
+function loop(now) {
+  update(Math.min(0.05, (now - last) / 1000), now);
+  last = now;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (room) {
+    for (const [id, o] of others) if (o.x !== null) drawPlayer(o.x, o.y, o.name, colorOf(id));
+    drawPlayer(me.x, me.y, '나', room.myId ? colorOf(room.myId) : '#766C5D');
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

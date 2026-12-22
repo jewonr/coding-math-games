@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: coding-math-games
+    runtime: node
+    region: singapore      # 한국에서 가깝고, Neon 데이터베이스와 같은 지역
+    plan: free
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL  # Neon 연결 주소. 코드에 적지 말고 Render 화면에서 직접 넣는다
+        sync: false

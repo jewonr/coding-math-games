@@ -1,0 +1,8 @@
+{
+  "title": "게임 제목",
+  "author": "내 이름",
+  "description": "어떤 게임인지 한 줄로 쓰기",
+  "genre": "액션",
+  "play": "single",
+  "dimension": "2D"
+}

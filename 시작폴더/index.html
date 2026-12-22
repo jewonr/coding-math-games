@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 게임</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { height: 100vh; overflow: hidden; font-family: sans-serif; background: #FBF5E6; color: #2B2620; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #help { position: fixed; top: 16px; left: 16px; right: 16px; font-weight: 700; pointer-events: none; }
+</style>
+</head>
+<body>
+<p id="help">방향키로 움직이거나 화면을 누르세요.</p>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const keys = {};
+let target = null; // 손가락이나 마우스로 누른 곳 (그곳까지 움직인다)
+const player = { x: 100, y: 120, size: 36, speed: 260 };
+
+function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+addEventListener('resize', resize);
+resize();
+
+addEventListener('keydown', (e) => { keys[e.key] = true; if (e.key.startsWith('Arrow')) e.preventDefault(); });
+addEventListener('keyup', (e) => { keys[e.key] = false; });
+canvas.addEventListener('pointerdown', (e) => { target = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointermove', (e) => { if (e.buttons) target = { x: e.clientX, y: e.clientY }; });
+
+// 게임 규칙은 여기에: dt는 지난 화면 이후 흐른 시간(초)
+function update(dt) {
+  let dx = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  let dy = (keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0);
+  if (dx || dy || (target && Math.hypot(target.x - player.x, target.y - player.y) < 6)) target = null;
+  if (target) {
+    dx = target.x - player.x;
+    dy = target.y - player.y;
+  }
+  const len = Math.hypot(dx, dy) || 1;
+  player.x += (dx / len) * player.speed * dt;
+  player.y += (dy / len) * player.speed * dt;
+  const r = player.size / 2;
+  player.x = Math.max(r, Math.min(canvas.width - r, player.x));
+  player.y = Math.max(r, Math.min(canvas.height - r, player.y));
+}
+
+// 그림은 여기에
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#C9451F';
+  ctx.fillRect(player.x - player.size / 2, player.y - player.size / 2, player.size, player.size);
+}
+
+let last = performance.now();
+function loop(now) {
+  update(Math.min(0.05, (now - last) / 1000));
+  last = now;
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
