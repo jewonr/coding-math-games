@@ -1,0 +1,21 @@
+.admin-open { min-height: 44px; padding: 0 18px; border: 1px solid var(--line); background: var(--card); font-weight: 700; }
+.admin-open:hover { border-color: var(--violet); }
+.admin-dialog { width: min(420px, 92vw); height: fit-content; max-height: 90vh; padding: 20px; gap: 20px; overflow-y: auto; }
+.admin-dialog [hidden] { display: none; }
+.admin-head { display: flex; align-items: center; justify-content: space-between; }
+.admin-head h2 { margin: 0; }
+.admin-dialog form { display: grid; gap: 14px; }
+.admin-dialog label { display: grid; gap: 6px; font-weight: 700; }
+.admin-dialog input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; }
+.admin-dialog form > button { min-height: 44px; border: 0; background: var(--accent); color: var(--bg); font-weight: 700; }
+.admin-dialog form > button:disabled { opacity: .6; }
+.admin-dialog form p { color: #FF9A8F; }
+.admin-dialog form p:empty { display: none; }
+.admin-plain { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); background: none; }
+.admin-plain:hover { border-color: var(--violet); }
+.admin-manage { display: grid; gap: 14px; }
+.admin-manage h3 { font-size: 16px; }
+.admin-list { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.admin-list li { align-items: center; gap: 8px; }
+.admin-list span { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.admin-list small { display: block; font-weight: 500; color: var(--muted); }

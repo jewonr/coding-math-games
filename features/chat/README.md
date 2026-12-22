@@ -2,16 +2,15 @@
 
 전체 채팅, 방 채팅, 이모티콘
 
-## 할 일
-- 전체 채팅과 방 채팅을 나눈다.
-- 이모티콘을 골라 보낼 수 있다.
-- 다른 사람이 쓴 글은 `innerHTML`이 아니라 `textContent`로 보여 준다. (나쁜 코드 실행 방지)
-- 글자 수와 보내는 속도를 제한한다.
+- 전체 채팅은 인원 제한이 없고, 방은 30명까지다. 방 이름을 아는 사람은 누구나 들어올 수 있다.
+- 최근 대화 50개를 보여 주고, 30일이 지난 대화는 지운다.
+- 글은 300자까지, 5초에 5번까지 보낼 수 있다.
 
 ## 파일
-- `feature.js`: 화면. `mount({ slot, getGames, showGames, reloadGames, Multi })`에서 `slot` 안만 채운다.
-- `server.js`: 필요함: `/api/chat/...`
+- `stickers.js`: 이모티콘, 이모지, 프로필 색. 이모티콘은 여기에 한 줄 더하면 늘어난다. 이미 있는 `id`는 바꾸지 않는다.
+- `feature.js`, `feature.css`: 화면
+- `server.js`: 글 확인, 속도 제한, 저장(표 `chat_messages`), 방에 알리기
 
-## 쓸 수 있는 도구
-- 실시간으로 주고받기: `Multi.join('채팅/전체', { name })`, `Multi.join('채팅/방이름', { name })` (설명은 `public/multi.js`)
-- 지난 대화 저장: `server.js`의 `handle(req, res, url, { db, realtime, sendJson })`에서 `db.query`. 저장한 뒤 `realtime.broadcast(방, 내용)`으로 알린다.
+## 꼭 지킬 것
+- 다른 사람이 쓴 글은 `innerHTML`이 아니라 글자로만 넣는다. (나쁜 코드 실행 방지)
+- 글자 수와 속도 제한은 화면이 아니라 서버에서 확인한다.

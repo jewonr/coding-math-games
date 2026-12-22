@@ -104,6 +104,7 @@ const GAME_HEADERS = {
 // ---------- 기능별 서버 코드 ----------
 // features/기능/server.js 는 export async function handle(req, res, url, tools) 를 가진다.
 // 자기가 처리한 요청이면 true를 돌려준다. 주소는 /api/기능이름/ 으로 시작한다.
+// start(tools)가 있으면 서버가 켜질 때 한 번 부른다.
 // tools.db: 데이터베이스(db.js), tools.realtime: 접속자와 방에 알리기(realtime.js), tools.sendJson: 응답 보내기
 const tools = { db, realtime, sendJson };
 const handlers = new Map();
@@ -111,7 +112,9 @@ for (const name of await folders(path.join(ROOT, 'features'))) {
   const file = path.join(ROOT, 'features', name, 'server.js');
   if (!(await fs.stat(file).catch(() => null))) continue;
   try {
-    handlers.set(name, (await import(pathToFileURL(file).href)).handle);
+    const feature = await import(pathToFileURL(file).href);
+    await feature.start?.(tools);
+    if (feature.handle) handlers.set(name, feature.handle);
   } catch (e) {
     console.error(`기능 서버를 불러오지 못함: ${name} (${e.message})`);
   }
