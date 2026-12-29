@@ -45,6 +45,7 @@ export async function mount({ slot, getGames, reloadGames }) {
 
   const opener = h('button', { type: 'button', className: 'admin-open', onclick: async () => {
     joining = false;
+    edit(null);
     show();
     dialog.showModal();
     if (user?.role === 'pending') { user = (await call('me')).user ?? null; show(); } // 그 사이 허락됐는지
@@ -85,10 +86,21 @@ export async function mount({ slot, getGames, reloadGames }) {
   });
 
   const accounts = h('ul', { className: 'admin-list' });
-  const add = form('저장', 'accounts', (r) => list(r),
+  const add = form('저장', 'accounts', (r) => { edit(null); list(r); },
     field('아이디', 'id'), field('이름', 'name', { maxLength: 12 }), field('폴더', 'folder', { maxLength: 20 }),
     field('비밀번호 (8자 이상)', 'password', { type: 'password', minLength: 8, maxLength: 100, autocomplete: 'new-password' }));
-  const manage = h('div', { className: 'admin-manage' }, h('h3', {}, '학생 계정'), accounts, add);
+  // 직접 만들거나 수정할 때만 칸을 펼친다. 허락할 때는 필요 없다
+  const adding = h('button', { type: 'button', className: 'admin-plain', onclick: () => edit(add.hidden ? {} : null) });
+  function edit(a) {
+    add.reset();
+    add.hidden = !a;
+    adding.textContent = a ? '취소' : '직접 만들기';
+    if (!a) return;
+    for (const k of ['id', 'name', 'folder']) add.elements[k].value = a[k] ?? '';
+    add.elements[a.id ? 'password' : 'id'].focus();
+  }
+  edit(null);
+  const manage = h('div', { className: 'admin-manage' }, h('h3', {}, '학생 계정'), accounts, adding, add);
   // 허락하면 이름과 같은 폴더를 쓴다. 폴더를 바꾸려면 고쳐서 누른다
   const approve = (a) => h('button', { type: 'button', className: 'admin-plain admin-approve', onclick: async () => {
     const folder = prompt(`${a.name} (${a.id})의 게임 폴더`, a.name);
@@ -101,10 +113,7 @@ export async function mount({ slot, getGames, reloadGames }) {
     if (r.error) return accounts.replaceChildren(h('li', {}, r.error));
     accounts.replaceChildren(...r.accounts.map((a) => h('li', {},
       h('span', {}, a.name, h('small', {}, a.role === 'pending' ? a.id : `${a.id} · ${a.folder}`)),
-      a.role === 'pending' ? approve(a) : h('button', { type: 'button', className: 'admin-plain', onclick: () => {
-        for (const k of ['id', 'name', 'folder']) add.elements[k].value = a[k];
-        add.elements.password.focus();
-      } }, '수정'),
+      a.role === 'pending' ? approve(a) : h('button', { type: 'button', className: 'admin-plain', onclick: () => edit(a) }, '수정'),
       h('button', { type: 'button', className: 'admin-plain', onclick: async () => {
         if (confirm(`${a.name} 계정을 지울까요?`)) list(await call('remove', { id: a.id }));
       } }, '삭제'))));
