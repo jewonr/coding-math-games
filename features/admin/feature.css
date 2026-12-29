@@ -13,6 +13,7 @@
 .admin-dialog form p:empty { display: none; }
 .admin-plain { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); background: none; }
 .admin-plain:hover { border-color: var(--violet); }
+.admin-approve { border-color: var(--accent); color: var(--accent); }
 .admin-manage { display: grid; gap: 14px; }
 .admin-manage h3 { font-size: 16px; }
 .admin-list { display: grid; grid-template-columns: 1fr; gap: 8px; }

@@ -1,6 +1,7 @@
 // 관리자 로그인 서버. 비밀번호는 해시로만 저장하고, 로그인 확인은 모두 여기서 한다.
 // 다른 서버 기능에서는 currentAdmin(req, db)로 누가 로그인했는지 확인한다. → { id, name, folder, role } 또는 null
 //   role이 'teacher'면 모든 폴더, 'admin'이면 자기 folder만 바꿀 수 있다. (canEdit)
+//   'pending'은 스스로 만든 계정이다. 선생님이 허락해 'admin'이 되기 전에는 로그인만 된다.
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -56,6 +57,24 @@ export async function saveAccount(db, { id, name, folder, password, role = 'admi
   return null;
 }
 
+// 누구나 만들 수 있는 계정. 이미 있는 계정은 절대 바꾸지 않는다
+const MAX_PENDING = 60; // 허락을 기다리는 계정 수
+async function signUp(db, { id, name, password }) {
+  const v = (x) => String(x ?? '').normalize('NFC').trim();
+  [id, name, password] = [v(id), v(name), String(password ?? '')];
+  if (!NAME.test(id) || [...id].length < 2) return '아이디는 글자와 숫자로 2~20자입니다';
+  if (!NAME.test(name) || name.length > 12) return '이름은 글자와 숫자로 12자까지입니다';
+  if (password.length < MIN_PASSWORD || password.length > 100) return `비밀번호는 ${MIN_PASSWORD}자 이상으로 정해 주세요`;
+  await prepare(db);
+  const { rows: [now] } = await db.query(
+    "SELECT EXISTS (SELECT 1 FROM admin_accounts WHERE lower(id) = lower($1)) AS taken, (SELECT count(*)::int FROM admin_accounts WHERE role = 'pending') AS waiting", [id]);
+  if (now.taken) return '이미 있는 아이디입니다';
+  if (now.waiting >= MAX_PENDING) return '지금은 계정을 만들 수 없습니다';
+  const { rowCount } = await db.query(
+    "INSERT INTO admin_accounts (id, name, folder, role, password) VALUES ($1, $2, '', 'pending', $3) ON CONFLICT (id) DO NOTHING", [id, name, await hash(password)]);
+  return rowCount ? null : '이미 있는 아이디입니다';
+}
+
 const tokenOf = (req) => /(?:^|;\s*)admin=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
 
 export async function currentAdmin(req, db) {
@@ -67,7 +86,7 @@ export async function currentAdmin(req, db) {
      WHERE s.token = $1 AND s.expires > now()`, [sha(token)]);
   return rows[0] || null;
 }
-export const canEdit = (admin, folder) => Boolean(admin) && (admin.role === 'teacher' || admin.folder === folder);
+export const canEdit = (admin, folder) => Boolean(admin) && (admin.role === 'teacher' || (admin.role === 'admin' && admin.folder === folder));
 
 // ---------- 비밀번호를 계속 넣어 보는 것 막기 ----------
 const fails = new Map(); // 아이디 → { n, until }
@@ -85,6 +104,23 @@ function failed(id) {
   for (const [k, f] of fails) if (now > f.until) fails.delete(k);
   if (fails.size > 1000) return;
   fails.set(id, { n: (fails.get(id)?.n || 0) + 1, until: now + 5 * 60_000 });
+}
+
+// 계정을 마구 만드는 것 막기: 10분에 30개
+let made = [];
+function tooManySignUps() {
+  const now = Date.now();
+  made = made.filter((t) => now - t < 10 * 60_000);
+  if (made.length >= 30) return true;
+  made.push(now);
+  return false;
+}
+
+async function startSession(req, res, db, id) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await db.query('DELETE FROM admin_sessions WHERE expires < now()');
+  await db.query(`INSERT INTO admin_sessions (token, account, expires) VALUES ($1, $2, now() + interval '${HOURS} hours')`, [sha(token), id]);
+  res.setHeader('Set-Cookie', cookie(req, token));
 }
 
 async function readJson(req) {
@@ -187,7 +223,7 @@ export async function handle(req, res, url, tools) {
     sendJson(res, 200, { user: await currentAdmin(req, db) });
     return true;
   }
-  if (!['POST login', 'POST logout', 'GET accounts', 'POST accounts', 'POST remove', 'POST upload'].includes(what)) return false;
+  if (!['POST signup', 'POST approve', 'POST login', 'POST logout', 'GET accounts', 'POST accounts', 'POST remove', 'POST upload'].includes(what)) return false;
   if (!db.ready) { sendJson(res, 503, { error: '데이터베이스가 연결되지 않았습니다' }); return true; }
 
   let body = null;
@@ -212,6 +248,15 @@ export async function handle(req, res, url, tools) {
     if (!body) { sendJson(res, 400, { error: '잘못된 요청입니다' }); return true; }
   }
 
+  if (what === 'POST signup') {
+    if (tooManySignUps()) { sendJson(res, 429, { error: '잠시 뒤에 다시 해 주세요' }); return true; }
+    const error = await signUp(db, body);
+    if (error) { sendJson(res, 400, { error }); return true; }
+    const id = String(body.id).normalize('NFC').trim();
+    await startSession(req, res, db, id);
+    sendJson(res, 200, { user: { id, name: String(body.name).normalize('NFC').trim(), folder: '', role: 'pending' } });
+    return true;
+  }
   if (what === 'POST login') {
     const id = String(body.id ?? '').normalize('NFC').trim().slice(0, 40);
     const password = String(body.password ?? '').slice(0, 100);
@@ -221,10 +266,7 @@ export async function handle(req, res, url, tools) {
     const ok = await matches(password, account?.password || nobody);
     if (!account || !ok) { failed(id); sendJson(res, 401, { error: '아이디 또는 비밀번호가 틀렸습니다' }); return true; }
     fails.delete(id);
-    const token = crypto.randomBytes(32).toString('hex');
-    await db.query('DELETE FROM admin_sessions WHERE expires < now()');
-    await db.query(`INSERT INTO admin_sessions (token, account, expires) VALUES ($1, $2, now() + interval '${HOURS} hours')`, [sha(token), id]);
-    res.setHeader('Set-Cookie', cookie(req, token));
+    await startSession(req, res, db, id);
     sendJson(res, 200, { user: { id: account.id, name: account.name, folder: account.folder, role: account.role } });
     return true;
   }
@@ -242,8 +284,13 @@ export async function handle(req, res, url, tools) {
     const error = await saveAccount(db, { ...body, role: 'admin' });
     if (error) { sendJson(res, 400, { error }); return true; }
   }
-  if (what === 'POST remove') await db.query("DELETE FROM admin_accounts WHERE id = $1 AND role = 'admin'", [String(body.id ?? '')]);
-  const { rows } = await db.query("SELECT id, name, folder FROM admin_accounts WHERE role = 'admin' ORDER BY name");
+  if (what === 'POST approve') {
+    const folder = String(body.folder ?? '').normalize('NFC').trim();
+    if (!NAME.test(folder)) { sendJson(res, 400, { error: '폴더 이름은 글자, 숫자, -, _ 만 쓸 수 있습니다' }); return true; }
+    await db.query("UPDATE admin_accounts SET role = 'admin', folder = $2 WHERE id = $1 AND role = 'pending'", [String(body.id ?? ''), folder]);
+  }
+  if (what === 'POST remove') await db.query("DELETE FROM admin_accounts WHERE id = $1 AND role <> 'teacher'", [String(body.id ?? '')]);
+  const { rows } = await db.query("SELECT id, name, folder, role FROM admin_accounts WHERE role <> 'teacher' ORDER BY role DESC, name");
   sendJson(res, 200, { accounts: rows });
   return true;
 }

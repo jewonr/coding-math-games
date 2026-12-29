@@ -11,11 +11,12 @@ let hidden = false;
 const output = new Writable({ write(chunk, _, done) { if (!hidden) process.stdout.write(chunk); done(); } });
 const rl = readline.createInterface({ input: process.stdin, output, terminal: true });
 async function ask(text, secret) {
+  if (!secret) return rl.question(text);
   process.stdout.write(text);
-  hidden = Boolean(secret);
+  hidden = true; // 입력한 글자가 화면에 나오지 않게 한다
   const answer = await rl.question('');
   hidden = false;
-  if (secret) process.stdout.write('\n');
+  process.stdout.write('\n');
   return answer;
 }
 
