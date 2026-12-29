@@ -24,6 +24,23 @@ export const db = {
     if (!pool) throw new Error('DATABASE_URL이 없어 데이터베이스를 쓸 수 없습니다.');
     return pool.query(sql, values);
   },
+  // 여러 문장을 모두 성공하거나 모두 취소한다. work(query)가 { error }를 돌려주거나 오류를 던지면 취소한다
+  async transaction(work) {
+    if (!pool) throw new Error('DATABASE_URL이 없어 데이터베이스를 쓸 수 없습니다.');
+    const client = await pool.connect();
+    let broken;
+    try {
+      await client.query('BEGIN');
+      const result = await work((sql, values) => client.query(sql, values));
+      await client.query(result?.error ? 'ROLLBACK' : 'COMMIT');
+      return result;
+    } catch (e) {
+      await client.query('ROLLBACK').catch((err) => { broken = err; });
+      throw e;
+    } finally {
+      client.release(broken);
+    }
+  },
 };
 
 // ---------- 게임별 플레이 횟수 ----------

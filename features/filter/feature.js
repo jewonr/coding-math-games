@@ -77,6 +77,8 @@ export async function mount({ slot, getGames, showGames, getLinks, showLinks }) 
     search.focus();
   });
 
+  document.addEventListener('codingmath:games-updated', apply); // 게임을 올린 뒤에도 고른 조건을 그대로 쓴다
+
   const link = el('link', { rel: 'stylesheet', href: '/features/filter/feature.css' });
   await new Promise((done) => { link.onload = done; link.onerror = done; slot.append(link); });
   slot.append(el('div', { className: 'filter-bar' }, search, ...selects, reset, count));

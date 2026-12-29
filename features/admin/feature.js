@@ -1,4 +1,6 @@
-// 관리자 로그인, 로그아웃, 학생 계정 관리(선생님만). 확인은 모두 server.js가 한다.
+// 관리자 로그인, 로그아웃, 게임 올리기, 학생 계정 관리(선생님만). 확인은 모두 server.js가 한다.
+import { uploadForm } from './upload.js';
+
 function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -19,7 +21,7 @@ async function call(path, data) {
   }
 }
 
-export async function mount({ slot }) {
+export async function mount({ slot, getGames, reloadGames }) {
   let user = null;
   const field = (text, name, props = {}) => h('label', {}, text, h('input', { name, required: true, maxLength: 40, autocomplete: 'off', ...props }));
   const values = (form) => Object.fromEntries(new FormData(form));
@@ -53,9 +55,19 @@ export async function mount({ slot }) {
     const r = await call('logout', {});
     if (r.error) return;
     user = null;
+    upload.reset();
     dialog.close();
     show();
   } }, '로그아웃');
+
+  const upload = uploadForm({
+    h, field, call,
+    done: async () => {
+      await reloadGames().catch(console.error);
+      document.dispatchEvent(new Event('codingmath:games-updated')); // 분류가 고른 조건을 다시 적용한다
+    },
+    expired: () => { user = null; upload.reset(); show(); },
+  });
 
   const accounts = h('ul', { className: 'admin-list' });
   const add = form('저장', 'accounts', (r) => list(r),
@@ -63,6 +75,7 @@ export async function mount({ slot }) {
     field('비밀번호 (8자 이상)', 'password', { type: 'password', minLength: 8, maxLength: 100, autocomplete: 'new-password' }));
   const manage = h('div', { className: 'admin-manage' }, h('h3', {}, '학생 계정'), accounts, add);
   function list(r) {
+    if (r.accounts) upload.setFolders([user.folder, ...r.accounts.map((a) => a.folder), ...getGames().map((g) => g.id.split('/')[0].normalize('NFC'))]);
     if (r.error) return accounts.replaceChildren(h('li', {}, r.error));
     accounts.replaceChildren(...r.accounts.map((a) => h('li', {},
       h('span', {}, a.name, h('small', {}, `${a.id} · ${a.folder}`)),
@@ -77,12 +90,14 @@ export async function mount({ slot }) {
 
   const dialog = h('dialog', { className: 'admin-dialog', 'aria-labelledby': 'admin-title' },
     h('div', { className: 'admin-head' }, title, h('button', { type: 'button', className: 'admin-plain', onclick: () => dialog.close() }, '닫기')),
-    login, manage, logout);
+    login, upload.el, manage, logout);
 
   function show() {
     opener.textContent = user ? user.name : '로그인';
     title.textContent = user ? user.name : '로그인';
     login.hidden = Boolean(user);
+    upload.el.hidden = !user;
+    if (user?.role === 'admin') upload.setFolders([user.folder]);
     logout.hidden = !user;
     manage.hidden = user?.role !== 'teacher';
   }

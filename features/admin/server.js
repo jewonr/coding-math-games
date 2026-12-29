@@ -2,7 +2,9 @@
 // 다른 서버 기능에서는 currentAdmin(req, db)로 누가 로그인했는지 확인한다. → { id, name, folder, role } 또는 null
 //   role이 'teacher'면 모든 폴더, 'admin'이면 자기 folder만 바꿀 수 있다. (canEdit)
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { promisify } from 'node:util';
+import { saveUpload } from '../../uploads.js';
 
 const scrypt = promisify(crypto.scrypt);
 const HOURS = 12;      // 로그인이 유지되는 시간
@@ -94,18 +96,98 @@ async function readJson(req) {
   try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : null; } catch { return null; }
 }
 
+// ---------- 게임 올리기 ----------
+const MAX_BYTES = 30 * 1024 * 1024;
+const MAX_FILES = 500;
+const MAX_BODY = Math.ceil(MAX_BYTES * 4 / 3) + 1024 * 1024; // 파일은 base64로 받아서 4/3배가 된다
+const EXT = new Set('html htm js mjs css json png jpg jpeg gif webp svg ico avif bmp mp3 wav ogg m4a aac mp4 webm glb gltf obj mtl fbx bin wasm txt csv md woff woff2 ttf otf atlas data xml map'.split(' '));
+const refuse = (status, message, more) => Object.assign(new Error(message), { status, more });
+
+function safePart(v) {
+  return v.length > 0 && v.length <= 100 && v === v.trim() && !v.startsWith('.') && !v.endsWith('.') && !/[\\/<>:"|?*\x00-\x1f\x7f]/.test(v);
+}
+
+// [{ path, data }] → Map(경로 → Buffer)
+export function checkFiles(list) {
+  if (!Array.isArray(list) || !list.length || list.length > MAX_FILES) throw refuse(400, `파일은 ${MAX_FILES}개까지 올릴 수 있습니다`);
+  const files = new Map();
+  const used = new Set();
+  let bytes = 0;
+  for (const item of list) {
+    const name = typeof item?.path === 'string' ? item.path.normalize('NFC') : '';
+    const parts = name.split('/');
+    if (name.length > 300 || parts.length > 12 || !parts.every(safePart)) throw refuse(400, `쓸 수 없는 파일 이름이 있습니다: ${name.slice(0, 80)}`);
+    if (!EXT.has(path.extname(name).slice(1).toLowerCase())) throw refuse(400, `올릴 수 없는 파일입니다: ${name.slice(0, 80)}`);
+    if (used.has(name.toLowerCase())) throw refuse(400, `이름이 같은 파일이 있습니다: ${name.slice(0, 80)}`);
+    used.add(name.toLowerCase());
+    if (typeof item.data !== 'string' || item.data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.data)) throw refuse(400, '파일 내용이 잘못되었습니다');
+    const data = Buffer.from(item.data, 'base64');
+    bytes += data.length;
+    if (bytes > MAX_BYTES) throw refuse(413, '30MB까지 올릴 수 있습니다');
+    files.set(name, data);
+  }
+  if (!files.has('index.html')) throw refuse(400, 'index.html이 없습니다');
+  return files;
+}
+
+export function checkInfo(info, folder) {
+  const v = (x, max) => { const t = typeof x === 'string' ? x.normalize('NFC').trim() : ''; return t.length <= max ? t : ''; };
+  const title = v(info?.title, 60);
+  const genre = v(info?.genre, 20);
+  if (!title) throw refuse(400, '제목을 확인해 주세요');
+  if (!genre) throw refuse(400, '장르를 확인해 주세요');
+  return {
+    title, genre, author: folder, description: v(info.description, 200),
+    play: info.play === 'multi' ? 'multi' : 'single', dimension: info.dimension === '3D' ? '3D' : '2D',
+  };
+}
+
+async function readUpload(req) {
+  if (Number(req.headers['content-length']) > MAX_BODY) throw refuse(413, '30MB까지 올릴 수 있습니다');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw refuse(413, '30MB까지 올릴 수 있습니다');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) || {}; } catch { throw refuse(400, '잘못된 요청입니다'); }
+}
+
+// 여러 명이 한꺼번에 올려도 메모리가 넘치지 않게 한 명씩 차례로 받는다
+let line = Promise.resolve();
+function inLine(work) {
+  const result = line.then(work);
+  line = result.catch(() => {});
+  return result;
+}
+
+async function upload(req, admin, { db, hasFolderGame }) {
+  const body = await readUpload(req);
+  const folder = String(body.folder ?? admin.folder).normalize('NFC');
+  if (!NAME.test(folder) || !canEdit(admin, folder)) throw refuse(403, '이 폴더에는 올릴 수 없습니다');
+  const name = String(body.name ?? '').normalize('NFC').trim();
+  if (!safePart(name) || name.length > 60) throw refuse(400, '폴더 이름을 확인해 주세요');
+  const files = checkFiles(body.files);
+  const info = checkInfo(body.info, folder);
+  const result = await saveUpload({ folder, name, info, files, account: admin.id, replace: body.replace === true, exists: await hasFolderGame(folder, name) });
+  if (result.error) throw refuse(409, result.error, { exists: result.exists });
+  return { ...result, id: `${folder}/${name}` };
+}
+
 function cookie(req, token, seconds) {
   const secure = req.headers['x-forwarded-proto']?.startsWith('https') ? '; Secure' : '';
   return `admin=${token}; Path=/api/; HttpOnly; SameSite=Strict${seconds === 0 ? '; Max-Age=0' : ''}${secure}`;
 }
 
-export async function handle(req, res, url, { db, sendJson }) {
+export async function handle(req, res, url, tools) {
+  const { db, sendJson } = tools;
   const what = `${req.method} ${url.pathname.replace('/api/admin/', '')}`;
   if (what === 'GET me') {
     sendJson(res, 200, { user: await currentAdmin(req, db) });
     return true;
   }
-  if (!['POST login', 'POST logout', 'GET accounts', 'POST accounts', 'POST remove'].includes(what)) return false;
+  if (!['POST login', 'POST logout', 'GET accounts', 'POST accounts', 'POST remove', 'POST upload'].includes(what)) return false;
   if (!db.ready) { sendJson(res, 503, { error: '데이터베이스가 연결되지 않았습니다' }); return true; }
 
   let body = null;
@@ -114,6 +196,18 @@ export async function handle(req, res, url, { db, sendJson }) {
     let same = false;
     try { same = new URL(req.headers.origin).host === req.headers.host; } catch { /* 없거나 null */ }
     if (!same) { sendJson(res, 403, { error: '막힌 요청입니다' }); return true; }
+    if (what === 'POST upload') {
+      try {
+        // 로그인한 사람인지 먼저 확인하고 나서 파일을 받는다
+        const admin = await currentAdmin(req, db);
+        if (!admin) throw refuse(401, '다시 로그인해 주세요', { login: true });
+        sendJson(res, 200, await inLine(() => upload(req, admin, tools)));
+      } catch (e) {
+        if (!e.status) console.error('게임 올리기 오류:', e.message);
+        if (!res.headersSent && !res.destroyed) sendJson(res, e.status || 500, { error: e.status ? e.message : '저장하지 못했습니다', ...e.more });
+      }
+      return true;
+    }
     body = await readJson(req);
     if (!body) { sendJson(res, 400, { error: '잘못된 요청입니다' }); return true; }
   }

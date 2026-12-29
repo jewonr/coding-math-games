@@ -6,10 +6,10 @@
 .admin-head h2 { margin: 0; }
 .admin-dialog form { display: grid; gap: 14px; }
 .admin-dialog label { display: grid; gap: 6px; font-weight: 700; }
-.admin-dialog input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; }
-.admin-dialog form > button { min-height: 44px; border: 0; background: var(--accent); color: var(--bg); font-weight: 700; }
-.admin-dialog form > button:disabled { opacity: .6; }
-.admin-dialog form p { color: #FF9A8F; }
+.admin-dialog input:not([type=checkbox]), .admin-dialog select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; }
+.admin-dialog button[type=submit] { min-height: 44px; border: 0; background: var(--accent); color: var(--bg); font-weight: 700; }
+.admin-dialog button[type=submit]:disabled { opacity: .6; }
+.admin-dialog form [role=alert], .admin-dialog .admin-bad { color: #FF9A8F; }
 .admin-dialog form p:empty { display: none; }
 .admin-plain { min-height: 40px; padding: 0 12px; border: 1px solid var(--line); background: none; }
 .admin-plain:hover { border-color: var(--violet); }
@@ -19,3 +19,13 @@
 .admin-list li { align-items: center; gap: 8px; }
 .admin-list span { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
 .admin-list small { display: block; font-weight: 500; color: var(--muted); }
+.admin-dialog select { min-width: 0; min-height: 44px; color-scheme: dark; }
+.admin-details { display: grid; gap: 14px; }
+.admin-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.admin-pick { position: relative; place-items: center; min-height: 52px; padding: 14px 8px; border: 1px dashed var(--violet); cursor: pointer; }
+.admin-pick:hover, .admin-pick:focus-within { border-color: var(--accent); color: var(--accent); }
+.admin-dialog .admin-pick input { position: absolute; inset: 0; height: 100%; padding: 0; opacity: 0; cursor: pointer; }
+.admin-chosen { color: var(--muted); overflow-wrap: anywhere; }
+.admin-dialog .admin-check { display: flex; align-items: center; gap: 8px; }
+.admin-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.admin-status { font-weight: 700; color: var(--accent); overflow-wrap: anywhere; }

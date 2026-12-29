@@ -12,11 +12,14 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile?.(path.join(ROOT, '.env.local')); } catch { /* 파일이 없으면 넘어간다 */ }
 const { db, plays, savePlays, closeDb } = await import('./db.js');
 const { realtime, startRealtime } = await import('./realtime.js');
+const { uploadedGames, uploadedFile } = await import('./uploads.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
@@ -27,7 +30,16 @@ const TYPES = {
   '.webp': 'image/webp',
   '.mp3': 'audio/mpeg',
   '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
 };
 
 export function sendJson(res, status, data) {
@@ -41,32 +53,49 @@ async function folders(dir) {
 }
 
 // ---------- 게임 목록 ----------
+function describe(owner, name, info) {
+  return {
+    id: `${owner}/${name}`,
+    url: `/games/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/`,
+    title: String(info.title || name),
+    author: String(info.author || owner),
+    genre: String(info.genre || '기타'),
+    play: info.play === 'multi' ? 'multi' : 'single',
+    dimension: info.dimension === '3D' ? '3D' : '2D',
+    description: String(info.description || ''),
+    plays: plays.get(`${owner}/${name}`),
+  };
+}
+
+// games/ 폴더의 게임과 사이트에서 올린 게임
 async function listGames() {
   const games = [];
+  const uploaded = await uploadedGames().catch((e) => { console.error('올린 게임을 읽지 못함:', e.message); return []; });
+  const replaced = new Set(uploaded.map((g) => `${g.folder}/${g.name}`.toLowerCase()));
   const base = path.join(ROOT, 'games');
   for (const owner of await folders(base)) {
     for (const name of await folders(path.join(base, owner))) {
+      if (replaced.has(`${owner}/${name}`.normalize('NFC').toLowerCase())) continue;
       const file = path.join(base, owner, name, 'game.json');
       try {
         const info = JSON.parse(await fs.readFile(file, 'utf8'));
-        games.push({
-          id: `${owner}/${name}`,
-          url: `/games/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/`,
-          title: String(info.title || name),
-          author: String(info.author || owner),
-          genre: String(info.genre || '기타'),
-          play: info.play === 'multi' ? 'multi' : 'single',
-          dimension: info.dimension === '3D' ? '3D' : '2D',
-          description: String(info.description || ''),
-          plays: plays.get(`${owner}/${name}`),
-        });
+        games.push(describe(owner, name, info));
       } catch (e) {
         // game.json이 잘못된 게임 하나 때문에 사이트 전체가 멈추지 않게 건너뛴다
         console.error(`건너뜀: games/${owner}/${name} (${e.message})`);
       }
     }
   }
-  return games;
+  for (const g of uploaded) games.push(describe(g.folder, g.name, g.info));
+  const order = (g) => g.id.normalize('NFC');
+  return games.sort((a, b) => order(a).localeCompare(order(b), 'ko'));
+}
+
+async function hasFolderGame(owner, name) {
+  const same = (a, b) => a.normalize('NFC').toLowerCase() === b.normalize('NFC').toLowerCase();
+  const base = path.join(ROOT, 'games');
+  const dir = (await folders(base)).find((d) => same(d, owner));
+  return Boolean(dir) && (await folders(path.join(base, dir))).some((d) => same(d, name));
 }
 
 // ---------- 파일 보내기 ----------
@@ -101,12 +130,28 @@ const GAME_HEADERS = {
   'Access-Control-Allow-Origin': '*',
 };
 
+function sendUpload(req, res, file, { data, tag, same }) {
+  if (same || (data && req.headers['if-none-match'] === tag)) {
+    res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache', ...GAME_HEADERS });
+    return res.end();
+  }
+  if (!data) return notFound(res);
+  res.writeHead(200, {
+    'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'Cache-Control': 'no-cache',
+    ETag: tag,
+    ...GAME_HEADERS,
+  });
+  res.end(data);
+}
+
 // ---------- 기능별 서버 코드 ----------
 // features/기능/server.js 는 export async function handle(req, res, url, tools) 를 가진다.
 // 자기가 처리한 요청이면 true를 돌려준다. 주소는 /api/기능이름/ 으로 시작한다.
 // start(tools)가 있으면 서버가 켜질 때 한 번 부른다.
-// tools.db: 데이터베이스(db.js), tools.realtime: 접속자와 방에 알리기(realtime.js), tools.sendJson: 응답 보내기
-const tools = { db, realtime, sendJson };
+// tools.db: 데이터베이스(db.js), tools.realtime: 접속자와 방에 알리기(realtime.js), tools.sendJson: 응답 보내기,
+// tools.hasFolderGame(폴더, 이름): games/ 폴더에 그 게임이 있는지
+const tools = { db, realtime, sendJson, hasFolderGame };
 const handlers = new Map();
 for (const name of await folders(path.join(ROOT, 'features'))) {
   const file = path.join(ROOT, 'features', name, 'server.js');
@@ -145,6 +190,14 @@ const server = http.createServer(async (req, res) => {
       if (parts.length === 3 && !url.pathname.endsWith('/')) {
         res.writeHead(302, { Location: url.pathname + '/' });
         return res.end();
+      }
+      if (parts.length >= 3) {
+        const [, owner, name, ...rest] = parts;
+        const file = rest.join('/') || 'index.html';
+        // 데이터베이스가 잠깐 안 돼도 games/ 폴더의 게임은 열린다
+        const found = await uploadedFile(owner, name, file, req.headers['if-none-match'])
+          .catch((e) => { console.error('올린 게임을 읽지 못함:', e.message); return null; });
+        if (found) return sendUpload(req, res, file, found);
       }
       return await sendFile(res, 'games', parts.slice(1).join('/'), GAME_HEADERS);
     }
